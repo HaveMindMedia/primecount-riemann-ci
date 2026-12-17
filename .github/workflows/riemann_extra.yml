@@ -1,0 +1,71 @@
+# Temporary checks for the RiemannR MultiDouble patch (not part of the patch).
+name: riemann_extra
+
+on: [push]
+
+jobs:
+  # x87: FLT_EVAL_METHOD == 2, MultiDouble must be disabled and the
+  # long double code must pass all tests.
+  linux_gcc_m32_x87:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install multilib
+        run: sudo apt-get update && sudo apt-get install -y g++-multilib
+      - name: Check guard is off
+        run: |
+            echo '#include <primecount-internal.hpp>
+            #if defined(HAVE_MULTIDOUBLE)
+            #error HAVE_MULTIDOUBLE must be off on x87
+            #endif
+            int main(){}' > guard.cpp
+            g++ -m32 -mfpmath=387 -Iinclude -Isrc guard.cpp -o guard
+      - name: Build
+        run: |
+            cmake . -DBUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-m32 -mfpmath=387 -Wall -Wextra -pedantic -Werror" -DCMAKE_C_FLAGS="-m32 -mfpmath=387 -Wall -Wextra -pedantic -Werror"
+            cmake --build . --parallel
+      - run: ctest -j2 --output-on-failure
+      - run: ./primecount --test
+
+  # 32-bit with SSE2: FLT_EVAL_METHOD == 0, MultiDouble enabled.
+  linux_gcc_m32_sse2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install multilib
+        run: sudo apt-get update && sudo apt-get install -y g++-multilib
+      - name: Check guard is on
+        run: |
+            echo '#include <primecount-internal.hpp>
+            #if !defined(HAVE_MULTIDOUBLE)
+            #error HAVE_MULTIDOUBLE must be on with SSE2
+            #endif
+            int main(){}' > guard.cpp
+            g++ -m32 -msse2 -mfpmath=sse -Iinclude -Isrc guard.cpp -o guard
+      - name: Build
+        run: |
+            cmake . -DBUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-m32 -msse2 -mfpmath=sse -Wall -Wextra -pedantic -Werror" -DCMAKE_C_FLAGS="-m32 -msse2 -mfpmath=sse -Wall -Wextra -pedantic -Werror"
+            cmake --build . --parallel
+      - run: ctest -j2 --output-on-failure
+      - run: ./primecount --test
+
+  # AGENTS.md required verification, plus the RiemannR values from issue #63.
+  linux_gcc_required:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+            mkdir build && cd build
+            cmake .. -DCMAKE_CXX_FLAGS="-Wall -Wextra -pedantic -Werror" -DCMAKE_C_FLAGS="-Wall -Wextra -pedantic -Werror" -DBUILD_TESTS=ON
+            cmake --build . --parallel
+      - run: cd build && ctest -j2 --output-on-failure
+      - run: cd build && ./primecount --test
+      - name: primecount 1e18 -s must be 24739954287740860
+        run: cd build && test "$(./primecount 1e18 -s | tail -1)" = "24739954287740860" || (./primecount 1e18 -s; exit 1)
+      - name: RiemannR(1e30) and RiemannR_inverse
+        run: |
+            cd build
+            test "$(./primecount 1e30 --RiemannR)" = "14692398897720432716641650390"
+            test "$(./primecount 1e16 --RiemannR)" = "279238341360977"
+            ./primecount 14692398897720432716641650390 --RiemannR-inverse
