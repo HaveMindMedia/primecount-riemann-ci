@@ -62,7 +62,7 @@ jobs:
       - run: cd build && ctest -j2 --output-on-failure
       - run: cd build && ./primecount --test
       - name: primecount 1e18 -s must be 24739954287740860
-        run: cd build && test "$(./primecount 1e18 -s | tail -1)" = "24739954287740860" || (./primecount 1e18 -s; exit 1)
+        run: cd build && ./primecount 1e18 -s | tee out.txt && grep -x "24739954287740860" out.txt
       - name: RiemannR(1e30) and RiemannR_inverse
         run: |
             cd build
